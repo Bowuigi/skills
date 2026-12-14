@@ -64,3 +64,13 @@ If the user corrects the summary, update it and send it again. Done when the use
 - Reserve inline ignore directives (`<!-- bow-lint-disable-next-line <rule>: <reason> -->`) for rare exceptions: at most 1 to 2 per file, and never file-wide.
 
 Done when the linter reports no errors and you review every warning. Also follow the judgment rules of each skill you loaded.
+
+## Using the linter
+
+Run `python3 <this skill's folder>/scripts/lint.py [options] <paths...>` on files, folders, or `-` for stdin:
+
+- `--profile {chat,doc,skill}`: override the auto-detected profile. Usually required.
+- `--strict`: enable strict STE checks.
+- `--format {text,json}`: choose text or JSON output.
+- `--config FILE`: pass an explicit `.bow-lint.json` path.
+- `--list-rules`: list all registered rules and exit.
