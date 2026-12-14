@@ -22,9 +22,9 @@ If an experiment needs the project (its dependencies or its build), run it in th
 
 ## Step 1: Interview
 
-Interview the user about the feature in question rounds (see `bow-communication`).
+Interview the user about the feature in question rounds (see `bow-communication`):
 
-- Read the project files you need to ask good questions. Use only the local repository and its docs. Use external sources (issue trackers, the web) only when the user asks.
+- Read the project files required to ask good questions. Use only the local repository and its docs. If the user asks, use external sources (issue trackers, the web).
 - When the user marks the feature as **exploratory**, they have only a rough idea. Help them shape it into a full concept. Contradictions are likely: ask about each one.
 
 Done when you can say what the feature is (and why it is needed, if that matters), and every decision has an explicit answer from the user.
@@ -48,15 +48,15 @@ Write the plan to the confirmed path. It has four sections, in this order:
 - **Final goal**: what to implement, and why if the user said why. It guides every phase.
 - **Relevant context**: files, docs, and facts that an executor agent needs. Good context means fewer user interruptions.
 - **Methodology**: numbered steps for executor agents. Include:
-  - Work in ATDD style. For each phase, write the acceptance tests first, then do the work, then run the tests. Repeat until every criterion passes.
+  - Work in ATDD style. For each phase, write the acceptance tests first, then do the work, then run the tests. Do this again until every criterion passes.
   - Complete one phase per session. Treat earlier phases as complete. The user reviews and commits each phase.
   - Run experiments as the Experiments section above says. Copy the directory list into the plan.
 - **Plan phases**: phases that each fit in one session, in order. The heading of each phase is `Phase <n>: <title>`, so it is easy to search for. Each phase has three subsections:
   - **Goal of phase `<n>`**: what this phase achieves, and nothing past it. Executor agents that read a goal which mentions later work often implement later phases proactively (bad).
-  - **Description of phase `<n>`**: short declarative paragraphs about what to implement. Describe behaviour and interfaces, not full code listings.
+  - **Description of phase `<n>`**: short declarative paragraphs about what to implement. Describe behavior and interfaces, not full code listings.
   - **Acceptance criteria of phase `<n>`**: short declarative specifications. Tag each criterion with one of these:
-    - _agent-tested_: the executor checks it with an experiment. This is flexible, but it runs only once.
-    - _code-tested_: the executor adds a test to the codebase. The test can run again later, and it shows the reviewer how the agent understood correct behaviour.
+    - _Agent-tested_: the executor checks it with an experiment. This is flexible, but it runs only once.
+    - _Code-tested_: the executor adds a test to the codebase. The test can run again later, and it shows the reviewer how the agent understood correct behavior.
 
 The user usually starts each phase with "Implement phase `<n>` of `<plan file>`". Write the plan so that this prompt is enough.
 
