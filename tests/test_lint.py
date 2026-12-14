@@ -221,6 +221,50 @@ class TestMaskingAndColumns(LintUnitTestCase):
                 self.assertEqual(em_findings[0].line, 1)
                 self.assertEqual(em_findings[0].col, expected_col)
 
+    def test_list_continuation_after_fence_and_indent_not_masked_as_indented_code(self) -> None:
+        with self.subTest(case="nested_list_continuation_after_fence"):
+            nested_continuation = (
+                "- Outer item:\n"
+                "\n"
+                "  - Nested item:\n"
+                "\n"
+                "    ```sh\n"
+                "    should would may — e.g.\n"
+                "    ```\n"
+                "\n"
+                "    Continuation prose after fence should trigger.\n"
+            )
+            findings = lint.lint_text(nested_continuation, profile="doc")
+            self.assertEqual(
+                [(f.line, f.rule) for f in findings],
+                [(9, "ste/modal")],
+                f"Expected only line 9 ste/modal, got {findings!r}",
+            )
+
+        with self.subTest(case="four_space_list_continuation"):
+            four_space_cont = (
+                "- First item.\n"
+                "\n"
+                "    Second paragraph of item should trigger.\n"
+            )
+            cont_findings = lint.lint_text(four_space_cont, profile="doc")
+            self.assertIn(
+                (3, "ste/modal"),
+                [(f.line, f.rule) for f in cont_findings],
+                f"Expected line 3 ste/modal in {cont_findings!r}",
+            )
+
+        with self.subTest(case="six_space_indented_code_under_list"):
+            six_space_code = (
+                "- First item.\n"
+                "\n"
+                "      should not trigger inside indented code\n"
+            )
+            self.assertEqual(
+                [f for f in lint.lint_text(six_space_code, profile="doc") if f.rule == "ste/modal"],
+                [],
+            )
+
 
 class TestWordCounterAndSentenceSplitter(LintUnitTestCase):
     def test_count_words_ste_rules(self) -> None:
@@ -1083,6 +1127,18 @@ class TestAgentFolderRules(unittest.TestCase):
             with self.subTest(profile=profile):
                 findings = lint.lint_text(agent_heavy, profile=profile, path="guide.md")
                 self.assertEqual([f for f in findings if f.rule.startswith("agent/")], [])
+
+
+class TestPhase4Integration(unittest.TestCase):
+    def test_bow_communication_folder_lints_cleanly_and_docs_updated(self) -> None:
+        res = run_cli("bow-communication/")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+        skill_text = (REPO_ROOT / "bow-communication" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertNotIn("find these patterns", skill_text.lower())
+
+        readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("## Linting", readme_text)
 
 
 if __name__ == "__main__":

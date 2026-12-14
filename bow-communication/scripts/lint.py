@@ -558,6 +558,18 @@ def _mask_wordcount_line(line: str) -> str:
     return line
 
 
+def _leading_indent(raw: str) -> int:
+    col = 0
+    for ch in raw:
+        if ch == " ":
+            col += 1
+        elif ch == "\t":
+            col += 4 - (col % 4)
+        else:
+            break
+    return col
+
+
 def _mask_document(
     path: str,
     lines: list[str],
@@ -579,14 +591,14 @@ def _mask_document(
     fence_char = ""
     fence_len = 0
     in_indented = False
-    in_list_item = False
-    list_content_indent = 0
+    indented_min_indent = 4
+    list_stack: list[int] = []
     prev_blank_or_start_or_fm = True
-    prev_was_list_before_blank = False
 
     for i in range(fm_end_line, n_lines):
         raw = lines[i]
         is_blank = raw.strip() == ""
+        col_indent = _leading_indent(raw)
 
         if in_fence:
             masked[i] = " " * len(raw)
@@ -596,8 +608,6 @@ def _mask_document(
                 in_fence = False
             prev_blank_or_start_or_fm = False
             in_indented = False
-            in_list_item = False
-            prev_was_list_before_blank = False
             continue
 
         if in_indented:
@@ -607,7 +617,7 @@ def _mask_document(
                 line_masked[i] = True
                 prev_blank_or_start_or_fm = True
                 continue
-            if raw.startswith("\t") or raw.startswith("    "):
+            if col_indent >= indented_min_indent:
                 masked[i] = " " * len(raw)
                 line_kind[i] = "indented_code"
                 line_masked[i] = True
@@ -621,6 +631,8 @@ def _mask_document(
             fc = fence_m.group(1)[0]
             info = fence_m.group(2)
             if not (fc == "`" and "`" in info):
+                while list_stack and list_stack[-1] > col_indent:
+                    list_stack.pop()
                 in_fence = True
                 fence_char = fc
                 fence_len = len(fence_m.group(1))
@@ -628,45 +640,40 @@ def _mask_document(
                 line_kind[i] = "fence"
                 line_masked[i] = True
                 prev_blank_or_start_or_fm = False
-                in_list_item = False
-                prev_was_list_before_blank = False
                 continue
 
         if is_blank:
             line_kind[i] = "blank"
             prev_blank_or_start_or_fm = True
-            prev_was_list_before_blank = in_list_item
-            in_list_item = False
             continue
 
         list_m = re.match(r"^(\s*)(?:[-*+]|\d+[.)])\s+", raw)
         if list_m:
-            in_list_item = True
-            list_content_indent = len(list_m.group(0))
+            marker_indent = _leading_indent(list_m.group(1))
+            content_indent = marker_indent + (len(list_m.group(0)) - len(list_m.group(1)))
+            while list_stack and list_stack[-1] > marker_indent:
+                list_stack.pop()
+            list_stack.append(content_indent)
             prev_blank_or_start_or_fm = False
-            prev_was_list_before_blank = False
             continue
 
-        leading_spaces = len(raw) - len(raw.lstrip(" "))
-        is_indented_line = raw.startswith("\t") or leading_spaces >= 4
-        if (
-            prev_blank_or_start_or_fm
-            and not in_list_item
-            and is_indented_line
-            and not (prev_was_list_before_blank and not raw.startswith("\t") and leading_spaces == list_content_indent and list_content_indent >= 4)
-        ):
-            in_indented = True
-            masked[i] = " " * len(raw)
-            line_kind[i] = "indented_code"
-            line_masked[i] = True
-            prev_blank_or_start_or_fm = False
-            prev_was_list_before_blank = False
-            continue
+        if prev_blank_or_start_or_fm:
+            active_indent = list_stack[-1] if list_stack else None
+            required_indent = (active_indent + 4) if active_indent is not None else 4
+            if col_indent >= required_indent:
+                in_indented = True
+                indented_min_indent = required_indent
+                masked[i] = " " * len(raw)
+                line_kind[i] = "indented_code"
+                line_masked[i] = True
+                prev_blank_or_start_or_fm = False
+                continue
+            while list_stack and list_stack[-1] > col_indent:
+                list_stack.pop()
+        elif not raw[0].isspace():
+            list_stack.clear()
 
         prev_blank_or_start_or_fm = False
-        prev_was_list_before_blank = False
-        if not raw[0].isspace():
-            in_list_item = False
 
     # 4. HTML comments & suppression directives (outside masked blocks & inline code)
     suppressions = Suppressions()
