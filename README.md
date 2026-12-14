@@ -15,4 +15,10 @@ Run `npx skills add https://github.com/Bowuigi/Skills` and pick whichever you wa
 Usage notes:
 
 - `bow-feature-plan` depends on `bow-communication`
+- `bow-communication` depends on `mattpocock/skills@writing-for-agents` and `aminblg/simpleenglish`, but produces reasonable results even without them
 - Use `bow-communication` instead of `grilling` / `grill-me` to improve planning experience (specially on non-huge LLMs)
+
+Credits:
+
+- `bow-testing` is a refined combination of `dubzzz/fast-check@javascript-testing-expert` and the testing part of `mattpocock/skills@tdd`
+- `bow-communication`'s linter also checks for many issues listed in `mattpocock/skills@writing-for-agents` and `aminblg/simpleenglish`
