@@ -2504,6 +2504,317 @@ def _check_ste_strict_verb(doc: Document, config: Config) -> Iterable[Finding]:
     return findings
 
 
+# ---------------------------------------------------------------------------
+# Rules: agent pack (writing-for-agents)
+# ---------------------------------------------------------------------------
+
+_SKILL_NAME_RE = re.compile(r"^[a-z0-9-]+$")
+
+
+def _is_skill_md(doc: Document) -> bool:
+    return doc.path != "-" and Path(doc.path).name == "SKILL.md"
+
+
+def _check_agent_frontmatter(doc: Document, config: Config) -> Iterable[Finding]:
+    if not _is_skill_md(doc):
+        return []
+    if doc.frontmatter is None:
+        return [
+            Finding(
+                path=doc.path,
+                line=1,
+                col=1,
+                severity="error",
+                rule="agent/frontmatter",
+                message="SKILL.md is missing YAML frontmatter (writing-for-agents: Skill mechanics).",
+                fix="Add '---' YAML frontmatter with 'name' and 'description'.",
+            )
+        ]
+
+    findings: list[Finding] = []
+    name = doc.frontmatter.get("name")
+    name_line = doc.frontmatter_lines.get("name", 1)
+    if not isinstance(name, str) or not name.strip():
+        findings.append(
+            Finding(
+                path=doc.path,
+                line=name_line,
+                col=1,
+                severity="error",
+                rule="agent/frontmatter",
+                message="SKILL.md frontmatter requires non-empty 'name' (writing-for-agents: Skill mechanics).",
+                fix="Add 'name: <skill-folder-name>' to frontmatter.",
+            )
+        )
+    else:
+        if not _SKILL_NAME_RE.fullmatch(name):
+            findings.append(
+                Finding(
+                    path=doc.path,
+                    line=name_line,
+                    col=1,
+                    severity="error",
+                    rule="agent/frontmatter",
+                    message=f"Skill name '{name}' must match '^[a-z0-9-]+$' (writing-for-agents: Skill mechanics).",
+                    fix="Use only lowercase letters, digits, and hyphens in 'name'.",
+                )
+            )
+        parent_name = Path(doc.path).parent.name
+        if parent_name and parent_name not in (".", "..") and name != parent_name:
+            findings.append(
+                Finding(
+                    path=doc.path,
+                    line=name_line,
+                    col=1,
+                    severity="error",
+                    rule="agent/frontmatter",
+                    message=f"Skill name '{name}' does not match folder name '{parent_name}' (writing-for-agents: Skill mechanics).",
+                    fix=f"Set 'name: {parent_name}' or rename the parent folder.",
+                )
+            )
+
+    desc = doc.frontmatter.get("description")
+    desc_line = doc.frontmatter_lines.get("description", 1)
+    if not isinstance(desc, str) or not desc.strip():
+        findings.append(
+            Finding(
+                path=doc.path,
+                line=desc_line,
+                col=1,
+                severity="error",
+                rule="agent/frontmatter",
+                message="SKILL.md frontmatter requires non-empty 'description' (writing-for-agents: Skill mechanics).",
+                fix="Add a 'description' field to frontmatter.",
+            )
+        )
+    return findings
+
+
+def _check_agent_description_limit(doc: Document, config: Config) -> Iterable[Finding]:
+    if not _is_skill_md(doc) or doc.frontmatter is None:
+        return []
+    desc = doc.frontmatter.get("description")
+    if isinstance(desc, str) and len(desc) > 1024:
+        return [
+            Finding(
+                path=doc.path,
+                line=doc.frontmatter_lines.get("description", 1),
+                col=1,
+                severity="error",
+                rule="agent/description-limit",
+                message=f"Skill description is {len(desc)} characters (limit 1024; writing-for-agents: Skill spec).",
+                fix="Shorten 'description' to 1024 characters or fewer.",
+            )
+        ]
+    return []
+
+
+_EXTERNAL_SCHEME_RE = re.compile(r"^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|//)")
+
+
+def _check_agent_broken_link(doc: Document, config: Config) -> Iterable[Finding]:
+    if doc.path == "-":
+        return []
+    base_dir = Path(doc.path).parent
+    findings: list[Finding] = []
+    for link in doc.links:
+        target = link.target.strip()
+        if target.startswith("<") and target.endswith(">"):
+            target = target[1:-1].strip()
+        if not target or target.startswith("#"):
+            continue
+        if _EXTERNAL_SCHEME_RE.match(target):
+            continue
+        target_path = target.split("#", 1)[0].split("?", 1)[0].strip()
+        if not target_path:
+            continue
+        resolved = base_dir / target_path
+        if not resolved.exists():
+            findings.append(
+                Finding(
+                    path=doc.path,
+                    line=link.line,
+                    col=link.col,
+                    severity="error",
+                    rule="agent/broken-link",
+                    message=f"Broken relative link '{link.target}' (writing-for-agents: Context pointers).",
+                    fix="Fix the link target or create the missing file.",
+                )
+            )
+    return findings
+
+
+def _check_agent_user_invoked_triggers(doc: Document, config: Config) -> Iterable[Finding]:
+    if not _is_skill_md(doc) or doc.frontmatter is None:
+        return []
+    if doc.frontmatter.get("disable-model-invocation") is not True:
+        return []
+    desc = doc.frontmatter.get("description")
+    if not isinstance(desc, str) or not desc.strip():
+        return []
+    has_use_when = "use when" in desc.lower()
+    sents = split_sentences(desc)
+    if has_use_when or len(sents) > 1:
+        return [
+            Finding(
+                path=doc.path,
+                line=doc.frontmatter_lines.get("description", 1),
+                col=1,
+                severity="warning",
+                rule="agent/user-invoked-triggers",
+                message="User-invoked skill ('disable-model-invocation: true') has 'Use when' or multiple sentences in description (writing-for-agents: Skill mechanics).",
+                fix="Write a one-sentence human-facing summary without trigger branches.",
+            )
+        ]
+    return []
+
+
+def _check_agent_description_length(doc: Document, config: Config) -> Iterable[Finding]:
+    if not _is_skill_md(doc) or doc.frontmatter is None:
+        return []
+    if doc.frontmatter.get("disable-model-invocation") is True:
+        return []
+    desc = doc.frontmatter.get("description")
+    if not isinstance(desc, str) or not desc.strip():
+        return []
+    wc = count_words(desc)
+    if wc > 60:
+        return [
+            Finding(
+                path=doc.path,
+                line=doc.frontmatter_lines.get("description", 1),
+                col=1,
+                severity="warning",
+                rule="agent/description-length",
+                message=f"Model-invoked skill description has {wc} words (limit 60; writing-for-agents: The two loads).",
+                fix="Prune the always-loaded description to 60 words or fewer.",
+            )
+        ]
+    return []
+
+
+_STEP_HEADING_RE = re.compile(r"^(?:Step\s+\d+\b|\d+\.\s+)", re.IGNORECASE)
+
+
+def _check_agent_step_done(doc: Document, config: Config) -> Iterable[Finding]:
+    findings: list[Finding] = []
+    marker_lower = config.done_marker.lower()
+    headings = [b for b in doc.blocks if b.kind == "heading" and b.lines]
+    n_lines = len(doc.masked_lines)
+
+    for idx, heading in enumerate(headings):
+        heading_text = heading.lines[0][2].strip()
+        if not _STEP_HEADING_RE.match(heading_text):
+            continue
+        section_end = n_lines
+        for next_h in headings[idx + 1:]:
+            if next_h.level <= heading.level:
+                section_end = next_h.start_line - 1
+                break
+        section_text = "\n".join(doc.masked_lines[heading.end_line:section_end]).lower()
+        if marker_lower not in section_text:
+            findings.append(
+                Finding(
+                    path=doc.path,
+                    line=heading.start_line,
+                    col=1,
+                    severity="warning",
+                    rule="agent/step-done",
+                    message=f"Section '{heading_text}' has no '{config.done_marker}' completion criterion (writing-for-agents: Completion criteria).",
+                    fix=f"Add a '{config.done_marker} ...' line to this step.",
+                )
+            )
+    return findings
+
+
+_PROHIBITION_RE = re.compile(r"\b(?:do\s+not|don['\u2019]t|never|avoid)\b", re.IGNORECASE)
+
+
+def _check_agent_negation_density(doc: Document, config: Config) -> Iterable[Finding]:
+    total_sentences = 0
+    prohibition_lines: list[int] = []
+    for block in doc.blocks:
+        if block.kind not in ("paragraph", "list_item", "blockquote"):
+            continue
+        for sent_text, sent_start, _, b_starts, src_lines in _block_sentence_locations(block, use_wordcount=False):
+            total_sentences += 1
+            if _PROHIBITION_RE.search(sent_text):
+                doc_line, _ = _pos_to_doc_coords(sent_start, b_starts, src_lines)
+                prohibition_lines.append(doc_line)
+
+    if total_sentences > 0 and len(prohibition_lines) * 10 > total_sentences:
+        lines_str = ", ".join(str(ln) for ln in prohibition_lines)
+        return [
+            Finding(
+                path=doc.path,
+                line=1,
+                col=1,
+                severity="warning",
+                rule="agent/negation-density",
+                message=(
+                    f"High negation density: {len(prohibition_lines)} of {total_sentences} "
+                    f"sentences are prohibitions on lines {lines_str} (writing-for-agents: Negation)."
+                ),
+                fix="State the positive target behavior instead of prohibitions.",
+            )
+        ]
+    return []
+
+
+AGENT_NO_OPS: tuple[str, ...] = (
+    "be thorough",
+    "be careful",
+    "make sure to",
+    "it is important to",
+    "remember to",
+    "carefully",
+)
+_AGENT_NO_OP_RE = _hyphen_safe_pattern(AGENT_NO_OPS)
+
+
+def _check_agent_no_op(doc: Document, config: Config) -> Iterable[Finding]:
+    findings: list[Finding] = []
+    for line_idx, line in enumerate(doc.masked_lines):
+        for m in _AGENT_NO_OP_RE.finditer(line):
+            findings.append(
+                Finding(
+                    path=doc.path,
+                    line=line_idx + 1,
+                    col=m.start() + 1,
+                    severity="warning",
+                    rule="agent/no-op",
+                    message=f"Agent no-op '{m.group(0)}' (writing-for-agents: No-ops).",
+                    fix="Delete the no-op or replace it with a concrete, checkable action.",
+                )
+            )
+    return findings
+
+
+def _check_agent_sprawl(doc: Document, config: Config) -> Iterable[Finding]:
+    if not _is_skill_md(doc):
+        return []
+    n_lines = len(doc.lines)
+    n_words = len(doc.raw_text.split())
+    if n_lines > 500 or n_words > 5000:
+        return [
+            Finding(
+                path=doc.path,
+                line=1,
+                col=1,
+                severity="warning",
+                rule="agent/sprawl",
+                message=f"SKILL.md is sprawling ({n_lines} lines, {n_words} words; limits 500 lines / 5000 words; writing-for-agents: Sprawl).",
+                fix="Move detailed reference material to separate files behind context pointers.",
+            )
+        ]
+    return []
+
+
+def _check_agent_folder_noop(doc: Document, config: Config) -> Iterable[Finding]:
+    # Folder-level rules run once per skill folder via _run_folder_agent_checks.
+    return []
+
+
 RULES: list[Rule] = [
     Rule(
         id="lint/suppress-reason",
@@ -2770,6 +3081,95 @@ RULES: list[Rule] = [
         doc="Strict-mode rejected verbs (check, verify, confirm, ensure, drop, destroy, run, execute, display, render, present).",
         check=_check_ste_strict_verb,
     ),
+    # agent pack (writing-for-agents)
+    Rule(
+        id="agent/frontmatter",
+        severity="error",
+        packs={"agent"},
+        source="writing-for-agents: Skill mechanics",
+        doc="SKILL.md requires valid YAML frontmatter with name matching '^[a-z0-9-]+$' and folder name, plus description.",
+        check=_check_agent_frontmatter,
+    ),
+    Rule(
+        id="agent/description-limit",
+        severity="error",
+        packs={"agent"},
+        source="writing-for-agents: Skill spec",
+        doc="SKILL.md frontmatter description must be 1024 characters or fewer.",
+        check=_check_agent_description_limit,
+    ),
+    Rule(
+        id="agent/broken-link",
+        severity="error",
+        packs={"agent"},
+        source="writing-for-agents: Context pointers",
+        doc="Relative Markdown link or image target does not exist on disk.",
+        check=_check_agent_broken_link,
+    ),
+    Rule(
+        id="agent/user-invoked-triggers",
+        severity="warning",
+        packs={"agent"},
+        source="writing-for-agents: Skill mechanics",
+        doc="User-invoked skill ('disable-model-invocation: true') with 'Use when' or >1 sentence in description.",
+        check=_check_agent_user_invoked_triggers,
+    ),
+    Rule(
+        id="agent/description-length",
+        severity="warning",
+        packs={"agent"},
+        source="writing-for-agents: The two loads",
+        doc="Model-invoked SKILL.md description exceeds 60 words.",
+        check=_check_agent_description_length,
+    ),
+    Rule(
+        id="agent/step-done",
+        severity="warning",
+        packs={"agent"},
+        source="writing-for-agents: Completion criteria",
+        doc="Step heading ('Step N' or 'N.') without a completion criterion ('Done when').",
+        check=_check_agent_step_done,
+    ),
+    Rule(
+        id="agent/negation-density",
+        severity="warning",
+        packs={"agent"},
+        source="writing-for-agents: Negation",
+        doc="More than 1 in 10 sentences is a prohibition ('do not', 'don't', 'never', 'avoid').",
+        check=_check_agent_negation_density,
+    ),
+    Rule(
+        id="agent/no-op",
+        severity="warning",
+        packs={"agent"},
+        source="writing-for-agents: No-ops",
+        doc="No-op instructions ('be thorough', 'be careful', 'make sure to', 'it is important to', 'remember to', 'carefully').",
+        check=_check_agent_no_op,
+    ),
+    Rule(
+        id="agent/duplicate",
+        severity="warning",
+        packs={"agent"},
+        source="writing-for-agents: Single source of truth",
+        doc="Normalized sentence of 8 or more words repeated across a skill folder.",
+        check=_check_agent_folder_noop,
+    ),
+    Rule(
+        id="agent/orphan-file",
+        severity="warning",
+        packs={"agent"},
+        source="writing-for-agents: Context pointers",
+        doc="Non-hidden file in a skill folder never named in SKILL.md.",
+        check=_check_agent_folder_noop,
+    ),
+    Rule(
+        id="agent/sprawl",
+        severity="warning",
+        packs={"agent"},
+        source="writing-for-agents: Sprawl",
+        doc="SKILL.md exceeds 500 lines or 5000 words.",
+        check=_check_agent_sprawl,
+    ),
 ]
 
 
@@ -2959,13 +3359,123 @@ def _format_json(findings: list[Finding]) -> str:
     return json.dumps([asdict(f) for f in findings], indent=2)
 
 
+def _normalize_sentence(raw_sent: str) -> str:
+    cleaned = re.sub(r"[^\w\s]", " ", raw_sent.lower())
+    return " ".join(cleaned.split())
+
+
+def _extract_raw_sentences(doc: Document) -> list[tuple[str, int, int]]:
+    """Extract (raw_sentence_text, doc_line, doc_col) from prose/list/blockquote blocks."""
+    results: list[tuple[str, int, int]] = []
+    for block in doc.blocks:
+        if block.kind not in ("paragraph", "list_item", "blockquote") or not block.lines:
+            continue
+        raw_block_lines: list[tuple[int, int, str]] = []
+        for ln, base_col, masked_slice in block.lines:
+            raw_line = doc.lines[ln - 1]
+            raw_slice = raw_line[base_col - 1 : base_col - 1 + len(masked_slice)]
+            raw_block_lines.append((ln, base_col, raw_slice))
+
+        masked_text = "\n".join(t for _, _, t in block.lines)
+        raw_text = "\n".join(t for _, _, t in raw_block_lines)
+        block_line_starts = [0]
+        for idx, ch in enumerate(masked_text):
+            if ch == "\n":
+                block_line_starts.append(idx + 1)
+
+        for sent_text, lo, co in split_sentences(masked_text):
+            start_in_block = block_line_starts[lo] + co
+            raw_seg = raw_text[start_in_block : start_in_block + len(sent_text)]
+            doc_line, doc_col = _pos_to_doc_coords(start_in_block, block_line_starts, raw_block_lines)
+            results.append((raw_seg, doc_line, doc_col))
+    return results
+
+
 def _run_folder_agent_checks(
     skill_dir: Path,
     config: Config,
+    skill_md_path: Path | None = None,
 ) -> list[Finding]:
-    """Placeholder hook for Phase 3 folder-level agent checks."""
-    _ = (skill_dir, config)
-    return []
+    """Run folder-level agent checks (agent/duplicate, agent/orphan-file) once per skill folder."""
+    findings: list[Finding] = []
+    md_files = _collect_markdown_files(skill_dir)
+    if skill_md_path is None:
+        skill_md_path = skill_dir / "SKILL.md"
+
+    # Load SKILL.md document if present
+    skill_doc: Document | None = None
+    if skill_md_path.is_file():
+        try:
+            skill_text = skill_md_path.read_text(encoding="utf-8")
+            skill_doc = _build_document(skill_text, path=str(skill_md_path))
+        except (OSError, UnicodeDecodeError):
+            skill_doc = None
+
+    # 1. agent/duplicate
+    if "agent/duplicate" not in config.disable:
+        seen_sentences: dict[str, tuple[str, int]] = {}
+        for md_file in md_files:
+            try:
+                text = md_file.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            doc = _build_document(text, path=str(md_file))
+            for raw_sent, doc_line, doc_col in _extract_raw_sentences(doc):
+                norm = _normalize_sentence(raw_sent)
+                if len(norm.split()) < 8:
+                    continue
+                if norm in seen_sentences:
+                    first_path, first_line = seen_sentences[norm]
+                    if not doc.suppressions.is_suppressed("agent/duplicate", doc_line):
+                        findings.append(
+                            Finding(
+                                path=str(md_file),
+                                line=doc_line,
+                                col=doc_col,
+                                severity="warning",
+                                rule="agent/duplicate",
+                                message=(
+                                    f"Duplicate sentence (>= 8 words) already appears at "
+                                    f"{first_path}:{first_line} (writing-for-agents: Single source of truth)."
+                                ),
+                                fix="Keep each rule or explanation in a single source of truth.",
+                            )
+                        )
+                else:
+                    seen_sentences[norm] = (str(md_file), doc_line)
+
+    # 2. agent/orphan-file
+    if (
+        "agent/orphan-file" not in config.disable
+        and skill_doc is not None
+        and not skill_doc.suppressions.is_suppressed("agent/orphan-file", 1)
+    ):
+        raw_skill_text = skill_doc.raw_text
+        for dirpath, dirnames, filenames in os.walk(skill_dir):
+            dirnames[:] = sorted(
+                d for d in dirnames if not d.startswith(".") and d != "__pycache__"
+            )
+            for fname in sorted(filenames):
+                if fname.startswith(".") or fname.endswith(".pyc") or fname == ".bow-lint.json":
+                    continue
+                file_path = Path(dirpath) / fname
+                rel_path = file_path.relative_to(skill_dir).as_posix()
+                if rel_path == "SKILL.md":
+                    continue
+                if rel_path not in raw_skill_text and fname not in raw_skill_text:
+                    findings.append(
+                        Finding(
+                            path=str(skill_md_path),
+                            line=1,
+                            col=1,
+                            severity="warning",
+                            rule="agent/orphan-file",
+                            message=f"Orphan file '{rel_path}' is never named in SKILL.md (writing-for-agents: Context pointers).",
+                            fix="Add a context pointer to it in SKILL.md, or remove the unused file.",
+                        )
+                    )
+
+    return findings
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -3044,7 +3554,7 @@ def main(argv: list[str] | None = None) -> int:
                 resolved_dir = target.resolve().parent
                 if resolved_dir not in seen_skill_dirs:
                     seen_skill_dirs.add(resolved_dir)
-                    all_findings.extend(_run_folder_agent_checks(target.parent, cfg))
+                    all_findings.extend(_run_folder_agent_checks(target.parent, cfg, skill_md_path=target))
         elif target.is_dir():
             md_files = _collect_markdown_files(target)
             for md_file in md_files:
@@ -3066,11 +3576,12 @@ def main(argv: list[str] | None = None) -> int:
                         except ConfigError as exc:
                             print(f"Error: {exc}", file=sys.stderr)
                             return 2
-                        all_findings.extend(_run_folder_agent_checks(md_file.parent, dir_cfg))
+                        all_findings.extend(_run_folder_agent_checks(md_file.parent, dir_cfg, skill_md_path=md_file))
         else:
             print(f"Error: unsupported path type: {raw_arg}", file=sys.stderr)
             return 2
 
+    all_findings.sort(key=lambda f: (f.path, f.line, f.col, f.rule))
     if args.fmt == "json":
         print(_format_json(all_findings))
     else:

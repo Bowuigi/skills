@@ -757,5 +757,333 @@ class TestSteSentenceLengthAndSynonyms(LintUnitTestCase):
         self.assertEqual([f for f in chat_findings if f.rule.startswith("ste/")], [])
 
 
+class TestAgentRules(LintUnitTestCase):
+    def test_agent_frontmatter_and_repo_skills(self) -> None:
+        valid = (
+            "---\n"
+            "name: my-skill\n"
+            "description: Build and test packages.\n"
+            "metadata:\n"
+            "  version: \"1.0\"\n"
+            "  name: nested-ignored\n"
+            "---\n\n"
+            "# my-skill\n"
+        )
+        self.assertEqual(
+            [f for f in lint.lint_text(valid, profile="skill", path="my-skill/SKILL.md") if f.rule == "agent/frontmatter"],
+            [],
+        )
+
+        # Non-SKILL.md files do not require frontmatter.
+        self.assertEqual(
+            [f for f in lint.lint_text("# Guide\n", profile="skill", path="my-skill/guide.md") if f.rule == "agent/frontmatter"],
+            [],
+        )
+
+        bad_cases = [
+            ("missing_frontmatter", "# No frontmatter\n", "my-skill/SKILL.md"),
+            ("missing_name", "---\ndescription: Valid.\n---\n", "my-skill/SKILL.md"),
+            ("missing_desc", "---\nname: my-skill\n---\n", "my-skill/SKILL.md"),
+            ("invalid_chars", "---\nname: My_Skill\ndescription: Valid.\n---\n", "My_Skill/SKILL.md"),
+            ("dir_mismatch", "---\nname: other-skill\ndescription: Valid.\n---\n", "my-skill/SKILL.md"),
+        ]
+        for case_name, text, path in bad_cases:
+            with self.subTest(case=case_name):
+                fm_findings = [f for f in lint.lint_text(text, profile="skill", path=path) if f.rule == "agent/frontmatter"]
+                self.assertTrue(fm_findings, f"Expected agent/frontmatter for {case_name}")
+                self.assertEqual(fm_findings[0].severity, "error")
+
+        for repo_skill in ("bow-communication/SKILL.md", "bow-feature-plan/SKILL.md"):
+            full_path = REPO_ROOT / repo_skill
+            content = full_path.read_text(encoding="utf-8")
+            with self.subTest(repo_skill=repo_skill):
+                fm_findings = [
+                    f for f in lint.lint_text(content, profile="skill", path=repo_skill) if f.rule == "agent/frontmatter"
+                ]
+                self.assertEqual(fm_findings, [], f"Unexpected agent/frontmatter in {repo_skill}: {fm_findings!r}")
+
+        bfp_path = REPO_ROOT / "bow-feature-plan" / "SKILL.md"
+        bfp_text = bfp_path.read_text(encoding="utf-8")
+        self.assertEqual(
+            [
+                f
+                for f in lint.lint_text(bfp_text, profile="skill", path="bow-feature-plan/SKILL.md")
+                if f.rule == "agent/user-invoked-triggers"
+            ],
+            [],
+        )
+
+    def test_agent_description_limit_and_length_and_user_invoked(self) -> None:
+        too_long_chars = "a" * 1025
+        exact_1024 = "a" * 1024
+        self.assertTrue(
+            [
+                f
+                for f in lint.lint_text(
+                    f"---\nname: s\ndescription: {too_long_chars}\n---\n",
+                    profile="skill",
+                    path="s/SKILL.md",
+                )
+                if f.rule == "agent/description-limit" and f.severity == "error"
+            ]
+        )
+        self.assertEqual(
+            [
+                f
+                for f in lint.lint_text(
+                    f"---\nname: s\ndescription: {exact_1024}\n---\n",
+                    profile="skill",
+                    path="s/SKILL.md",
+                )
+                if f.rule == "agent/description-limit"
+            ],
+            [],
+        )
+
+        words_61 = " ".join(f"w{i}" for i in range(1, 62))
+        words_60 = " ".join(f"w{i}" for i in range(1, 61))
+        self.assertTrue(
+            [
+                f
+                for f in lint.lint_text(
+                    f"---\nname: s\ndescription: {words_61}\n---\n",
+                    profile="skill",
+                    path="s/SKILL.md",
+                )
+                if f.rule == "agent/description-length" and f.severity == "warning"
+            ]
+        )
+        self.assertEqual(
+            [
+                f
+                for f in lint.lint_text(
+                    f"---\nname: s\ndescription: {words_60}\n---\n",
+                    profile="skill",
+                    path="s/SKILL.md",
+                )
+                if f.rule == "agent/description-length"
+            ],
+            [],
+        )
+        self.assertEqual(
+            [
+                f
+                for f in lint.lint_text(
+                    f"---\nname: s\ndescription: {words_61}\ndisable-model-invocation: true\n---\n",
+                    profile="skill",
+                    path="s/SKILL.md",
+                )
+                if f.rule == "agent/description-length"
+            ],
+            [],
+        )
+
+        for bad_desc in (
+            "Generate plans. Use when starting a task.",
+            "First sentence. Second sentence.",
+        ):
+            with self.subTest(bad_desc=bad_desc):
+                self.assertTrue(
+                    [
+                        f
+                        for f in lint.lint_text(
+                            f"---\nname: s\ndescription: {bad_desc}\ndisable-model-invocation: true\n---\n",
+                            profile="skill",
+                            path="s/SKILL.md",
+                        )
+                        if f.rule == "agent/user-invoked-triggers" and f.severity == "warning"
+                    ]
+                )
+        self.assertEqual(
+            [
+                f
+                for f in lint.lint_text(
+                    "---\nname: s\ndescription: Generate plans for small features.\ndisable-model-invocation: true\n---\n",
+                    profile="skill",
+                    path="s/SKILL.md",
+                )
+                if f.rule == "agent/user-invoked-triggers"
+            ],
+            [],
+        )
+
+    def test_agent_broken_link(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            skill_dir = Path(tmpdir) / "my-skill"
+            skill_dir.mkdir()
+            (skill_dir / "ref.md").write_text("# Ref\n", encoding="utf-8")
+            skill_md = skill_dir / "SKILL.md"
+
+            bad_text = (
+                "---\nname: my-skill\ndescription: Link test.\n---\n\n"
+                "Read [missing](missing.md) and ![pic](img/nope.png).\n"
+            )
+            bad_findings = [
+                f
+                for f in lint.lint_text(bad_text, profile="skill", path=str(skill_md))
+                if f.rule == "agent/broken-link"
+            ]
+            self.assertEqual(len(bad_findings), 2)
+            self.assertTrue(all(f.severity == "error" for f in bad_findings))
+
+            good_text = (
+                "---\nname: my-skill\ndescription: Link test.\n---\n\n"
+                "Read [ok](<ref.md#top>), [anchor](#local), and [web](https://example.com/x).\n"
+                "```md\n[ignored](missing.md)\n```\n"
+            )
+            self.assertEqual(
+                [
+                    f
+                    for f in lint.lint_text(good_text, profile="skill", path=str(skill_md))
+                    if f.rule == "agent/broken-link"
+                ],
+                [],
+            )
+
+    def test_agent_step_done_negation_noop_and_sprawl(self) -> None:
+        # agent/step-done
+        missing_done = (
+            "---\nname: s\ndescription: Steps.\n---\n\n"
+            "## Step 1: Gather facts\n\nRead the files.\n"
+        )
+        step_findings = [f for f in lint.lint_text(missing_done, profile="skill", path="s/SKILL.md") if f.rule == "agent/step-done"]
+        self.assertEqual(len(step_findings), 1)
+        self.assertEqual(step_findings[0].severity, "warning")
+
+        custom_done = (
+            "---\nname: s\ndescription: Steps.\n---\n\n"
+            "## 1. Gather facts\n\nRead the files.\n\n### Substep\n\nReady when all files are read.\n"
+        )
+        self.assertEqual(
+            [
+                f
+                for f in lint.lint_text(
+                    custom_done,
+                    profile="skill",
+                    path="s/SKILL.md",
+                    config=lint.Config(done_marker="Ready when"),
+                )
+                if f.rule == "agent/step-done"
+            ],
+            [],
+        )
+
+        # agent/negation-density (> 1 in 10 sentences)
+        dense_neg = (
+            "---\nname: s\ndescription: Negs.\n---\n\n"
+            "Do not edit config.\nNever skip tests.\nRun the suite.\nCheck output.\nSave report.\n"
+        )
+        neg_findings = [
+            f for f in lint.lint_text(dense_neg, profile="skill", path="s/SKILL.md") if f.rule == "agent/negation-density"
+        ]
+        self.assertEqual(len(neg_findings), 1)
+        self.assertEqual((neg_findings[0].line, neg_findings[0].col, neg_findings[0].severity), (1, 1, "warning"))
+        self.assertIn("6", neg_findings[0].message)
+        self.assertIn("7", neg_findings[0].message)
+
+        safe_neg = (
+            "---\nname: s\ndescription: Safe.\n---\n\n"
+            "Do not edit config.\n"
+            + "\n".join(f"Step {i} runs cleanly." for i in range(2, 11))
+            + "\n"
+        )
+        self.assertEqual(
+            [f for f in lint.lint_text(safe_neg, profile="skill", path="s/SKILL.md") if f.rule == "agent/negation-density"],
+            [],
+        )
+
+        # agent/no-op
+        noop_text = "Be careful and remember to check output carefully."
+        noop_findings = [f for f in lint.lint_text(noop_text, profile="skill", path="s/guide.md") if f.rule == "agent/no-op"]
+        self.assertGreaterEqual(len(noop_findings), 3)
+        self.assertTrue(all(f.severity == "warning" for f in noop_findings))
+        self.assertEqual(
+            [f for f in lint.lint_text("Check every modified file.", profile="skill", path="s/guide.md") if f.rule == "agent/no-op"],
+            [],
+        )
+
+        # agent/sprawl (> 500 lines)
+        sprawl_lines = "---\nname: s\ndescription: Big.\n---\n\n" + "\n".join(f"Line {i}." for i in range(1, 502))
+        sprawl_findings = [f for f in lint.lint_text(sprawl_lines, profile="skill", path="s/SKILL.md") if f.rule == "agent/sprawl"]
+        self.assertEqual(len(sprawl_findings), 1)
+        self.assertEqual((sprawl_findings[0].line, sprawl_findings[0].col, sprawl_findings[0].severity), (1, 1, "warning"))
+
+        ok_size = "---\nname: s\ndescription: Small.\n---\n\nLine 1.\n"
+        self.assertEqual(
+            [f for f in lint.lint_text(ok_size, profile="skill", path="s/SKILL.md") if f.rule == "agent/sprawl"],
+            [],
+        )
+
+
+class TestAgentFolderRules(unittest.TestCase):
+    def test_duplicate_and_orphan_file_folder_rules(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            skill_dir = Path(tmpdir) / "demo-skill"
+            scripts_dir = skill_dir / "scripts"
+            refs_dir = skill_dir / "references"
+            pycache_dir = scripts_dir / "__pycache__"
+            pycache_dir.mkdir(parents=True)
+            refs_dir.mkdir(parents=True)
+
+            (scripts_dir / "helper.py").write_text("print('ok')\n", encoding="utf-8")
+            (scripts_dir / "unused.py").write_text("print('unused')\n", encoding="utf-8")
+            (pycache_dir / "helper.cpython-312.pyc").write_bytes(b"pyc")
+            (skill_dir / ".bow-lint.json").write_text("{}", encoding="utf-8")
+            (skill_dir / ".hidden-note.md").write_text("Hidden.\n", encoding="utf-8")
+
+            repeated = "Validate every configuration file before starting the local server process."
+            short_repeat = "Run the fast build script first."
+            (refs_dir / "extra.md").write_text(
+                f"# Extra\n\n{repeated}\n\n{short_repeat}\n",
+                encoding="utf-8",
+            )
+            (skill_dir / "SKILL.md").write_text(
+                "---\n"
+                "name: demo-skill\n"
+                "description: Demo skill for folder rules.\n"
+                "---\n\n"
+                "# Demo skill\n\n"
+                f"{short_repeat}\n\n"
+                f"{repeated}\n\n"
+                "Run `scripts/helper.py` and read [extra](references/extra.md).\n",
+                encoding="utf-8",
+            )
+
+            res = run_cli("--format", "json", str(skill_dir))
+            self.assertEqual(res.returncode, 0, res.stderr)
+            findings = json.loads(res.stdout)
+            dup_findings = [f for f in findings if f["rule"] == "agent/duplicate"]
+            orphan_findings = [f for f in findings if f["rule"] == "agent/orphan-file"]
+
+            self.assertEqual(len(dup_findings), 1, f"Expected 1 duplicate finding: {findings!r}")
+            self.assertEqual(dup_findings[0]["severity"], "warning")
+            self.assertTrue(dup_findings[0]["path"].endswith("extra.md"))
+            self.assertIn("SKILL.md:10", dup_findings[0]["message"])
+
+            self.assertEqual(len(orphan_findings), 1, f"Expected 1 orphan finding: {findings!r}")
+            self.assertEqual(orphan_findings[0]["severity"], "warning")
+            self.assertEqual((orphan_findings[0]["line"], orphan_findings[0]["col"]), (1, 1))
+            self.assertIn("unused.py", orphan_findings[0]["message"])
+            self.assertNotIn("helper.py", orphan_findings[0]["message"])
+
+            # Removing unused.py leaves 0 orphan findings.
+            (scripts_dir / "unused.py").unlink()
+            res_clean_orphan = run_cli("--format", "json", str(skill_dir / "SKILL.md"))
+            self.assertEqual(res_clean_orphan.returncode, 0, res_clean_orphan.stderr)
+            findings_clean = json.loads(res_clean_orphan.stdout)
+            self.assertEqual([f for f in findings_clean if f["rule"] == "agent/orphan-file"], [])
+
+    def test_doc_and_chat_profiles_run_no_agent_rules(self) -> None:
+        agent_heavy = (
+            "## Step 1: Start\n\n"
+            "Be careful and make sure to do this carefully.\n"
+            "Do not stop.\nNever skip.\n"
+        )
+        for profile in ("doc", "chat"):
+            with self.subTest(profile=profile):
+                findings = lint.lint_text(agent_heavy, profile=profile, path="guide.md")
+                self.assertEqual([f for f in findings if f.rule.startswith("agent/")], [])
+
+
 if __name__ == "__main__":
     unittest.main()
