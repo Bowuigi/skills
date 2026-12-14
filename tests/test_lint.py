@@ -695,6 +695,86 @@ class TestSteRules(LintUnitTestCase):
             [],
         )
 
+    def test_ste_trailing_condition_tuning(self) -> None:
+        clean_cases = [
+            ("done_when_plain", "Done when all checks pass."),
+            ("done_when_colon", "Done when: all checks pass."),
+            ("done_when_list_item", "- Done when all checks pass."),
+            ("parenthetical_if", "Run the test (if possible)."),
+            ("parenthetical_nested_if", "Write why it is needed (if that matters)."),
+            ("quoted_if", 'Write "if failed" in the log.'),
+            (
+                "period_in_quote_then_condition_first",
+                'Write "Done when confirmed." When the user confirms, continue.',
+            ),
+            (
+                "period_in_parens_then_condition_first",
+                "Check logs (see notes.) When ready, continue.",
+            ),
+        ]
+        for name, text in clean_cases:
+            with self.subTest(case=name):
+                tc = [f for f in lint.lint_text(text, profile="doc") if f.rule == "ste/trailing-condition"]
+                self.assertEqual(tc, [], f"Unexpected ste/trailing-condition for {name}: {tc!r}")
+
+        custom_cfg = lint.Config(done_marker="Ready when")
+        self.assertEqual(
+            [
+                f
+                for f in lint.lint_text("Ready when all checks pass.", profile="doc", config=custom_cfg)
+                if f.rule == "ste/trailing-condition"
+            ],
+            [],
+        )
+
+        flagged_cases = [
+            ("done_whenever_with_if", "Done whenever you run tests if it fails.", "if", None),
+            ("done_marker_boundary", "Doneness when all checks pass.", "when", lint.Config(done_marker="Done")),
+            ("trailing_if_after_done_when", "Done when the user confirms if the build succeeds.", "if", None),
+            ("trailing_when_after_done_when", "Done when: the check runs when ready.", "when", None),
+            (
+                "period_in_quote_then_trailing_when",
+                'Write "Done when confirmed." Continue when the user confirms.',
+                "when",
+                None,
+            ),
+        ]
+        for name, text, expected_tok, cfg in flagged_cases:
+            with self.subTest(case=name):
+                tc = [f for f in lint.lint_text(text, profile="doc", config=cfg) if f.rule == "ste/trailing-condition"]
+                self.assertEqual(len(tc), 1, f"Expected 1 ste/trailing-condition for {name}: {tc!r}")
+                self.assertEqual(tc[0].severity, "warning")
+                self.assertIn(expected_tok, tc[0].message.lower())
+                expected_col = text.rindex(expected_tok) + 1
+                self.assertEqual(tc[0].col, expected_col)
+
+    def test_ste_word_swap_repeated_pos_guard(self) -> None:
+        adjective_cases = [
+            ("after_and", "Use lists, menus, cards, and repeated controls."),
+            ("after_with", "Handle the issue with repeated requests."),
+            ("after_a", "Delete a repeated line."),
+            ("after_for", "Scan for repeated values."),
+        ]
+        for name, text in adjective_cases:
+            with self.subTest(case=name):
+                swaps = [f for f in lint.lint_text(text, profile="doc") if f.rule == "ste/word-swap"]
+                self.assertEqual(swaps, [], f"Unexpected ste/word-swap for {name}: {swaps!r}")
+
+        verb_cases = [
+            ("transitive_the", "They repeated the test.", "repeated"),
+            ("end_of_clause", "He tried and repeated.", "repeated"),
+            ("transitive_every", "They stopped and repeated every step.", "repeated"),
+            ("transitive_your", "She clicked and repeated your command.", "repeated"),
+            ("base_imperative", "Repeat the step.", "Repeat"),
+        ]
+        for name, text, expected_tok in verb_cases:
+            with self.subTest(case=name):
+                swaps = [f for f in lint.lint_text(text, profile="doc") if f.rule == "ste/word-swap"]
+                self.assertEqual(len(swaps), 1, f"Expected 1 ste/word-swap for {name}: {swaps!r}")
+                self.assertEqual(swaps[0].severity, "error")
+                self.assertIn(expected_tok, swaps[0].message)
+                self.assertEqual(swaps[0].col, text.index(expected_tok) + 1)
+
 
 class TestSteChecklist(LintUnitTestCase):
     def test_checklist_mechanical_rows(self) -> None:
@@ -1136,6 +1216,44 @@ class TestPhase4Integration(unittest.TestCase):
 
         skill_text = (REPO_ROOT / "bow-communication" / "SKILL.md").read_text(encoding="utf-8")
         self.assertNotIn("find these patterns", skill_text.lower())
+
+    def test_all_repo_skills_clean_and_policy_compliant(self) -> None:
+        skill_dirs = ("bow-communication", "bow-feature-plan", "bow-icons")
+        res = run_cli("--format", "json", *skill_dirs)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        findings = json.loads(res.stdout)
+        errors = [f for f in findings if f["severity"] == "error"]
+        self.assertEqual(errors, [], f"Expected 0 errors across skill files: {errors!r}")
+
+        skill_files = [
+            p
+            for d in skill_dirs
+            for p in sorted((REPO_ROOT / d).rglob("*.md"))
+        ]
+        self.assertEqual(len(skill_files), 7, f"Unexpected skill file set: {skill_files!r}")
+
+        for skill_file in skill_files:
+            rel = skill_file.relative_to(REPO_ROOT).as_posix()
+            with self.subTest(file=rel):
+                text = skill_file.read_text(encoding="utf-8")
+                doc = lint._build_document(text, path=rel)
+                sup = doc.suppressions
+                self.assertEqual(
+                    sup.file_disabled,
+                    set(),
+                    f"File-wide suppression not allowed in {rel}: {sup.file_disabled!r}",
+                )
+                inline_count = len(sup.line_disabled) + len(sup.range_disabled)
+                self.assertLessEqual(
+                    inline_count,
+                    2,
+                    f"Too many inline suppressions ({inline_count}) in {rel}",
+                )
+
+        comm_text = (REPO_ROOT / "bow-communication" / "SKILL.md").read_text(encoding="utf-8").lower()
+        self.assertIn("100% of errors", comm_text)
+        self.assertIn("heuristic-based", comm_text)
+        self.assertIn("optional to fix", comm_text)
 
 
 if __name__ == "__main__":
