@@ -38,12 +38,12 @@ Ask in **rounds** of at most 4 questions. Small rounds keep each answer explicit
   ➡️ <recommended answer>
   ```
 
-- Ask only about decisions that belong to the user. Find facts yourself: read files, run commands, run experiments.
+- Ask only about decisions that belong to the user. Find facts yourself: read files, run commands, run experiments (consider dispatching a subagent with a fresh context for heavy lookups).
 - Track decisions as a tree: each answer opens the decisions that depend on it. Choose the questions that unblock the most later decisions. Keep a question that depends on an open answer for a later round.
 - After you send a round, stop and wait for answers.
 - A question stays open until the user answers it. A recommended answer is a proposal, not an answer. If the user does not answer a question, ask it again in the next round.
 
-Done when every open question has an explicit answer from the user.
+Done when you have visited every branch of the design tree, looked up every fact, and assumed nothing. Every open question must have an explicit answer from the user.
 
 ## Confirming understanding
 
