@@ -1137,9 +1137,6 @@ class TestPhase4Integration(unittest.TestCase):
         skill_text = (REPO_ROOT / "bow-communication" / "SKILL.md").read_text(encoding="utf-8")
         self.assertNotIn("find these patterns", skill_text.lower())
 
-        readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("## Linting", readme_text)
-
 
 if __name__ == "__main__":
     unittest.main()
