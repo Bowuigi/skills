@@ -1828,6 +1828,18 @@ _SINCE_POST_RE = re.compile(
     r"(?:then|last|yesterday)\b)",
     re.IGNORECASE,
 )
+_REPEATED_PRE_RE = re.compile(
+    r"\b(?:a|an|the|this|that|these|those|my|your|our|their|its|his|her|"
+    r"of|for|with|from|in|on|by|and|or|to|no|many|multiple|several)\s+$",
+    re.IGNORECASE,
+)
+_REPEATED_FOLLOWING_WORD_RE = re.compile(r"^\s+[A-Za-z]")
+_REPEATED_VERB_OBJ_RE = re.compile(
+    r"^\s+(?:the|a|an|it|this|that|these|those|them|him|her|"
+    r"my|your|our|their|its|his|each|every|all|both|some|any|no|"
+    r"to|until|if|when|what)\b",
+    re.IGNORECASE,
+)
 
 
 def _check_ste_word_swap(doc: Document, config: Config) -> Iterable[Finding]:
@@ -1839,6 +1851,13 @@ def _check_ste_word_swap(doc: Document, config: Config) -> Iterable[Finding]:
             if key == "since" and (
                 _SINCE_PRE_RE.search(line[:m.start()])
                 or _SINCE_POST_RE.match(line[m.end():])
+            ):
+                continue
+            if (
+                key == "repeated"
+                and _REPEATED_PRE_RE.search(line[:m.start()])
+                and _REPEATED_FOLLOWING_WORD_RE.match(line[m.end():])
+                and not _REPEATED_VERB_OBJ_RE.match(line[m.end():])
             ):
                 continue
             replacement = STE_WORD_SWAPS[key]
@@ -1912,16 +1931,26 @@ _LEADING_LIST_MARKER_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?
 
 def _check_ste_trailing_condition(doc: Document, config: Config) -> Iterable[Finding]:
     findings: list[Finding] = []
+    dm = config.done_marker.strip()
     for block in doc.blocks:
         if block.kind not in ("paragraph", "list_item", "blockquote"):
             continue
         for sent_text, sent_start, _, b_starts, src_lines in _block_sentence_locations(block, use_wordcount=False):
-            lm = _LEADING_LIST_MARKER_RE.match(sent_text)
+            masked_sent = "\n".join(_mask_wordcount_line(line) for line in sent_text.split("\n"))
+            lm = _LEADING_LIST_MARKER_RE.match(masked_sent)
             marker_end = lm.end() if lm else 0
-            for m in _TRAILING_COND_RE.finditer(sent_text):
+            if dm:
+                after_marker = masked_sent[marker_end:]
+                stripped_after = after_marker.lstrip()
+                if stripped_after.lower().startswith(dm.lower()):
+                    rest = stripped_after[len(dm):]
+                    if not rest or not (rest[0].isalnum() or rest[0] == "_"):
+                        ws_len = len(after_marker) - len(stripped_after)
+                        marker_end += ws_len + len(dm)
+            for m in _TRAILING_COND_RE.finditer(masked_sent):
                 if m.start() < marker_end:
                     continue
-                prefix = sent_text[marker_end:m.start()]
+                prefix = masked_sent[marker_end:m.start()]
                 if not _HAS_WORD_RE.search(prefix):
                     continue
                 if m.group(0).lower() == "if" and _AS_IF_RE.search(prefix):
