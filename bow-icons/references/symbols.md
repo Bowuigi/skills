@@ -35,7 +35,4 @@ Make sure that every name exists in the icon list at <https://lucide.dev/icons> 
 
 ## Rules for this table
 
-- Use a familiar symbol. Do not invent a new symbol for a common action.
-- Use the same name for the same meaning in the whole interface.
-- Use the action that the context already explains. Do not add the object when the context shows it.
-- Choose a symbol that people recognize in any culture. Do not use puns, idioms, or local references.
+Apply the symbol choice rules in [Step 3 of the skill](../SKILL.md#3-choose-the-symbol).

@@ -7,7 +7,7 @@ Run this list on every change that adds icons.
 - [ ] Every icon stands for one meaning that a person can read as text.
 - [ ] Every icon has a familiar symbol. No icon needs a lesson to learn.
 - [ ] The same icon always means the same thing in the interface.
-- [ ] The interface has no icon that only repeats what the text already says.
+- [ ] The interface has no icon that only restates what the text already says.
 
 ## Layout
 

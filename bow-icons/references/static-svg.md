@@ -1,13 +1,12 @@
 # Static SVG delivery
 
-Use `lucide-static` when the project ships static HTML, CSS, or server-rendered HTML, and it has no component system.
+When the project ships static HTML, CSS, or server-rendered HTML without a component system, use `lucide-static`.
 
 ## Choose a format
 
 - Individual SVG files: `node_modules/lucide-static/icons/<name>.svg`. Use them in plain HTML and CSS.
 - SVG strings from the package: `import { MessageSquare } from 'lucide-static'`. Use them in Node.js, in server rendering, and in static site generation.
-- SVG sprite: the file holds every icon. Do not use it on a site with high traffic.
-- Icon font: the file holds every icon. Do not use it on a site with high traffic.
+- SVG sprite or icon font: each file holds every icon. Do not use either on a site with high traffic.
 
 ## Individual SVG files
 
@@ -16,7 +15,8 @@ Use `lucide-static` when the project ships static HTML, CSS, or server-rendered 
 ```
 
 - Use an empty `alt` for a decorative icon: `alt=""`.
-- An SVG file loaded with `<img>` cannot take the styles of the page. The file draws with the size and the color that it sets. Use a CSS mask when the icon must follow the text color and the text size.
+- An SVG file loaded with `<img>` cannot take page styles. It draws with the size and color that it sets.
+- When the icon must follow the text color and text size, use a CSS mask.
 
 ```css
 .icon {

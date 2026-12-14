@@ -1,6 +1,6 @@
 # Preact delivery
 
-Use `lucide-preact` when the project renders Preact.
+When the project renders Preact, use `lucide-preact`.
 
 ## Import one icon
 
@@ -42,7 +42,7 @@ export function Toolbar() {
 }
 ```
 
-- CSS wins over the props. Use `LucideProvider` when needing to override size, color, or stroke for many icons but not for all of them.
+- CSS wins over the props. To override size, color, or stroke for many icons but not all, use `LucideProvider`.
 
 ```jsx
 import { LucideProvider, Home } from 'lucide-preact';

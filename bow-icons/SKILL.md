@@ -38,10 +38,10 @@ Done when every icon slot has a decision: an icon or text.
 - Use one icon style for related controls. Do not mix outline icons and filled icons in the same interface.
 - Use the familiar symbol. Use `trash-2` to delete an image. Do not use `image-off`.
 - Use the same icon for the same meaning. Use a different icon for a different meaning.
-- Choose a symbol that people recognize in any culture. Do not use puns, idioms, or local references.
-- Use the action that the context already explains. Do not add the object when the context shows it.
-- Make sure that the name exists in the icon list before you import it. Names change between releases. `home` is now `house`. `check-circle` is now `circle-check`. `alert-triangle` is now `triangle-alert`.
-- Use [references/symbols.md](references/symbols.md) for common concepts. Make sure that the name exists in the icon list at <https://lucide.dev/icons>.
+- Choose a symbol that people recognize across cultures. Do not use puns, idioms, or local references.
+- When the context shows the object, do not add it. Use the action that the context already explains.
+- Icon names change between releases: `home` became `house`, `check-circle` became `circle-check`, and `alert-triangle` became `triangle-alert`.
+- Use [references/symbols.md](references/symbols.md) for common concepts. Before you import an icon, make sure that its name exists in the icon list at <https://lucide.dev/icons>.
 
 Done when every icon has one name, and that name means the phrase from step 1.
 
@@ -49,9 +49,9 @@ Done when every icon has one name, and that name means the phrase from step 1.
 
 - The icon supports the text. The icon does not compete with the text.
 - Use icons as visual anchors in lists, menus, cards, and repeated controls.
-- Do not add an icon to every line of a list when it only adds noise.
-- Do not add a status icon to every row when color, weight, text, or layout already shows the state.
-- Keep visible labels in compact layouts when space allows.
+- When an icon only adds noise, do not add one to every line of a list.
+- When color, weight, text, or layout already shows the state, do not add a status icon to every row.
+- When space allows, keep visible labels in compact layouts.
 - Use an icon-only control only when the symbol is widely understood and the name is available on hover, focus, or tap.
 
 Done when every icon has a visible label, or the control shows its name on hover, focus, or tap.
@@ -62,7 +62,7 @@ Done when every icon has a visible label, or the control shows its name on hover
 - Set the icon size to match the text next to it. Use `1em`, or 16 pixels next to 16-pixel text.
 - Let the icon take the text color of its element. Icons use `currentColor`.
 - Keep one stroke width for all icons in one interface.
-- Use `nonScalingStroke` when the icon must keep the same stroke weight at different sizes.
+- When the icon must keep the same stroke weight at different sizes, use `nonScalingStroke`.
 
 Done when all icons in the interface use one size rule and one stroke width.
 
@@ -81,13 +81,13 @@ Done when every decorative icon stays hidden from screen readers, and every icon
 
 ### 7. Ship the icon
 
-Read the file for the way the project ships icons, then follow it.
+Read the file for the way the project ships icons, then follow it:
 
 - The project renders Preact: read [references/preact.md](references/preact.md).
 - The project ships static HTML, CSS, or server-rendered HTML: read [references/static-svg.md](references/static-svg.md).
 - The project uses another framework: apply the same rules with the Lucide package of that framework, for example `lucide-react`.
 
-Done when the icon appears with the size, the color, and the name from the steps above.
+Done when the icon appears with the size, the color, and the name from steps 1 to 6.
 
 ### 8. Check the result
 
@@ -97,7 +97,7 @@ Done when every item on the list passes.
 
 ## External sources
 
-The rules come from the Lucide guides.
+The rules come from the Lucide guides:
 
 - [How to use Lucide icons](https://lucide.dev/how-to/)
 - [Accessibility in depth](https://lucide.dev/how-to/accessibility)
